@@ -76,6 +76,7 @@ function budgetMonthly(entries, year) {
   const total = rows.reduce((t, r) => ({ income: t.income + r.income, expense: t.expense + r.expense, net: t.net + r.net }), { income: 0, expense: 0, net: 0 });
   return { rows, total };
 }
+const OTHER_CAT = "未分類／其他";
 /* 某年某月（month=0 代表全年）的支出類別；不在類別清單裡、或沒填類別的算「未分類／其他」 */
 function budgetByCategory(entries, year, month, cats) {
   const map = new Map(cats.map((c) => [c, 0]));
@@ -86,9 +87,51 @@ function budgetByCategory(entries, year, month, cats) {
     const a = money(e.amount); total += a;
     if (map.has(e.cat)) map.set(e.cat, map.get(e.cat) + a); else other += a;
   }
+  if (other && map.has(OTHER_CAT)) { map.set(OTHER_CAT, map.get(OTHER_CAT) + other); other = 0; }   // 設定裡剛好有這個名字：併成同一組
   const rows = [...map].map(([cat, amount]) => ({ cat, amount, share: total ? amount / total : 0 }));
-  if (other) rows.push({ cat: "未分類／其他", amount: other, share: total ? other / total : 0, other: true });
+  if (other) rows.push({ cat: OTHER_CAT, amount: other, share: total ? other / total : 0, other: true });
   return { rows, total };
+}
+/* 類別逐月：一整年每個支出類別、每個月各花多少（看某一類是不是越花越多）。分類規則和 budgetByCategory 一樣 */
+function budgetCatByMonth(entries, year, cats) {
+  const map = new Map(cats.map((c) => [c, Array(12).fill(0)]));
+  const other = Array(12).fill(0);
+  for (const e of entries) {
+    if (e.kind !== "支出" || !isDate(e.date) || +e.date.slice(0, 4) !== +year) continue;
+    (map.has(e.cat) ? map.get(e.cat) : other)[+e.date.slice(5, 7) - 1] += money(e.amount);
+  }
+  const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+  if (map.has(OTHER_CAT)) { const o = map.get(OTHER_CAT); other.forEach((v, i) => { o[i] += v; other[i] = 0; }); }   // 同上，併成同一組
+  const rows = [...map].map(([cat, months]) => ({ cat, months, total: sum(months) }));
+  if (other.some(Boolean)) rows.push({ cat: OTHER_CAT, months: other, total: sum(other), other: true });
+  return rows;
+}
+/* 和上一期比：選某個月就跟上個月比（1 月跟去年 12 月比）；month=0（全年）就跟去年全年比。
+   差額＝這期－上期，正數是多花；多花最多的排最前面 */
+function budgetCompare(entries, year, month, cats) {
+  year = +year; month = +month || 0;
+  const prevYear = month === 1 || !month ? year - 1 : year, prevMonth = !month ? 0 : month === 1 ? 12 : month - 1;
+  const cur = budgetByCategory(entries, year, month, cats), prev = budgetByCategory(entries, prevYear, prevMonth, cats);
+  const amt = (C, cat) => { const r = C.rows.find((x) => x.cat === cat); return r ? r.amount : 0; };
+  const names = [...new Set([...cur.rows, ...prev.rows].map((r) => r.cat))];
+  const rows = names.map((cat) => { const a = amt(cur, cat), b = amt(prev, cat); return { cat, cur: a, prev: b, diff: a - b, other: cat === OTHER_CAT }; })
+    .filter((r) => r.cur || r.prev).sort((x, y) => y.diff - x.diff);
+  return { prevYear, prevMonth, rows, total: { cur: cur.total, prev: prev.total, diff: cur.total - prev.total } };
+}
+/* 記帳資料變成「資料分析」用的表格（和 parseTable 回傳的格式一樣），只讀、不改記帳。
+   kind 是 "支出" 或 "收入"；類別放第一欄，分組彙總一打開就是「依類別」 */
+const WEEKDAYS = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"];
+function budgetTable(entries, kind) {
+  const headers = ["類別", "年月", "星期", "付款方式", "項目", "日期", "金額"];
+  const rows = entries.filter((e) => e && e.kind === kind && isDate(e.date))
+    .sort((a, b) => a.date.localeCompare(b.date) || (Number(a.id) || 0) - (Number(b.id) || 0))
+    .map((e) => {
+      const wd = new Date(Date.parse(e.date + "T00:00:00Z")).getUTCDay();
+      const s = (v) => String(v ?? "").trim();
+      const n = num(e.amount);
+      return [s(e.cat), e.date.slice(0, 7), WEEKDAYS[wd], s(e.pay), s(e.item), e.date, isFinite(n) ? String(n) : ""];
+    });
+  return { headers, rows, numeric: [6] };   // 數字欄固定只有「金額」：項目剛好寫「711」也不會被當成數字欄
 }
 
 /* ---------- 股票 ---------- */
@@ -260,4 +303,5 @@ function syncPick(local, cloud) {
 }
 
 if (typeof module !== "undefined") module.exports = { DEFAULTS, TODO_STATES, PRIORITIES, newData, normalize, todayStr, isDate, budgetMonthly, budgetByCategory,
+  OTHER_CAT, budgetCatByMonth, budgetCompare, budgetTable,
   tradeCalc, holdings, daysLeft, todoStats, parseTable, numericCols, colNums, quantile, describe, correl, histogram, groupBy, exportCode, importCode, countRecords, syncPick };
