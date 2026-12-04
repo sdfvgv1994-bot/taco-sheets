@@ -159,7 +159,7 @@ function compareCard() {
   return `<div class="card">${head}
     <p style="margin:10px 0 8px">${esc(curLab)}比 ${esc(prevLab)}${d > 0 ? "多花" : d < 0 ? "少花" : "花得一樣"}${d ? ` <b class="${diffCls(d)}">${fmt(Math.abs(d))}</b> 元` : ""}</p>
     <div class="tbl"><table><thead><tr><th>類別</th><th>${esc(curLab)}</th><th>${esc(prevLab)}</th><th>差額</th></tr></thead><tbody>
-      ${P.rows.map((r) => `<tr><td>${esc(r.cat)}</td><td>${fmt(r.cur)}</td><td>${fmt(r.prev)}</td><td class="${diffCls(r.diff)}">${diffTxt(r.diff)}</td></tr>`).join("")}
+      ${P.rows.map((r) => `<tr><td style="white-space:normal;min-width:4.5em">${esc(r.cat)}</td><td>${fmt(r.cur)}</td><td>${fmt(r.prev)}</td><td class="${diffCls(r.diff)}">${diffTxt(r.diff)}</td></tr>`).join("")}
       <tr class="total"><td>合計</td><td>${fmt(P.total.cur)}</td><td>${fmt(P.total.prev)}</td><td class="${diffCls(d)}">${diffTxt(d)}</td></tr></tbody></table></div>
     <p class="note">差額：<span class="neg">紅色是多花</span>、<span class="pos">綠色是省下</span>，多花最多的排最前面。月份跟著上面「支出類別」的「看」選擇${ongoing ? "；這期還沒過完，數字會再變" : ""}。</p></div>`;
 }
@@ -424,7 +424,7 @@ function corrColor(r) {   // 藍＝正相關、橘＝負相關、白＝沒關係
 }
 function vAnalysis() {
   const fromB = ui.aSrc !== "paste", kind = ui.aSrc === "income" ? "收入" : "支出";
-  const tbl = fromB ? budgetTable(D.budget, kind) : parseTable(D.table), nc = numericCols(tbl), H = tbl.headers;
+  const tbl = fromB ? budgetTable(D.budget, kind) : parseTable(D.table), nc = tbl.numeric || numericCols(tbl), H = tbl.headers;
   let body = "";
   if (!tbl.rows.length) body = `<div class="card"><p class="empty">${fromB ? `記帳裡還沒有${kind}紀錄，到「📒 記帳」記幾筆就會出現在這裡`
     : "還沒有資料。從 Excel 選取一整塊（含第一列欄名）複製，貼到上面；或按「用範例資料」"}</p></div>`;
@@ -470,17 +470,19 @@ function vAnalysis() {
     <div class="row" style="margin-top:8px"><button type="button" id="aSample">用範例資料</button><button type="button" id="aClear">清空</button>${pill}</div>`}
   </div>${body}`;
 }
+let aTimer = 0;   // 貼上框打字後 0.6 秒才存：整個頁面共用一個計時器，重畫時不會留下舊的
 function bindAnalysis() {
-  let t = 0;
   document.querySelectorAll("[data-src]").forEach((b) => b.onclick = () => {
     if (b.dataset.src === ui.aSrc) return;
+    clearTimeout(aTimer);
+    if ($("aText") && $("aText").value !== D.table) { D.table = $("aText").value; save(); }   // 還沒存的字先存起來
     ui.aSrc = b.dataset.src; ui.hist = ui.gcol = ui.vcol = null;
     try { localStorage.setItem(SRC_KEY, ui.aSrc); } catch (e) { /* 不給存就只記在這次 */ }
     render();
   });
-  if ($("aText")) $("aText").addEventListener("input", (e) => { clearTimeout(t); t = setTimeout(() => { D.table = e.target.value; save(); const pos = e.target.selectionStart; render(); const a = $("aText"); if (a) { a.focus(); a.setSelectionRange(pos, pos); } }, 600); });
-  if ($("aSample")) $("aSample").onclick = () => { if (D.table && D.table !== SAMPLE && !confirm("用範例資料換掉現在貼的資料？")) return; D.table = SAMPLE; ui.hist = ui.gcol = ui.vcol = null; save(); render(); };
-  if ($("aClear")) $("aClear").onclick = () => { if (D.table && !confirm("清空貼上的資料？")) return; D.table = ""; save(); render(); };
+  if ($("aText")) $("aText").addEventListener("input", (e) => { clearTimeout(aTimer); aTimer = setTimeout(() => { D.table = e.target.value; save(); const pos = e.target.selectionStart; render(); const a = $("aText"); if (a) { a.focus(); a.setSelectionRange(pos, pos); } }, 600); });
+  if ($("aSample")) $("aSample").onclick = () => { clearTimeout(aTimer); if (D.table && D.table !== SAMPLE && !confirm("用範例資料換掉現在貼的資料？")) return; D.table = SAMPLE; ui.hist = ui.gcol = ui.vcol = null; save(); render(); };
+  if ($("aClear")) $("aClear").onclick = () => { clearTimeout(aTimer); if (D.table && !confirm("清空貼上的資料？")) return; D.table = ""; save(); render(); };
   if ($("hCol")) $("hCol").onchange = (e) => { ui.hist = +e.target.value; render(); };
   if ($("gCol")) $("gCol").onchange = (e) => { ui.gcol = +e.target.value; render(); };
   if ($("vCol")) $("vCol").onchange = (e) => { ui.vcol = +e.target.value; render(); };

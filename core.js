@@ -87,6 +87,7 @@ function budgetByCategory(entries, year, month, cats) {
     const a = money(e.amount); total += a;
     if (map.has(e.cat)) map.set(e.cat, map.get(e.cat) + a); else other += a;
   }
+  if (other && map.has(OTHER_CAT)) { map.set(OTHER_CAT, map.get(OTHER_CAT) + other); other = 0; }   // 設定裡剛好有這個名字：併成同一組
   const rows = [...map].map(([cat, amount]) => ({ cat, amount, share: total ? amount / total : 0 }));
   if (other) rows.push({ cat: OTHER_CAT, amount: other, share: total ? other / total : 0, other: true });
   return { rows, total };
@@ -100,6 +101,7 @@ function budgetCatByMonth(entries, year, cats) {
     (map.has(e.cat) ? map.get(e.cat) : other)[+e.date.slice(5, 7) - 1] += money(e.amount);
   }
   const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+  if (map.has(OTHER_CAT)) { const o = map.get(OTHER_CAT); other.forEach((v, i) => { o[i] += v; other[i] = 0; }); }   // 同上，併成同一組
   const rows = [...map].map(([cat, months]) => ({ cat, months, total: sum(months) }));
   if (other.some(Boolean)) rows.push({ cat: OTHER_CAT, months: other, total: sum(other), other: true });
   return rows;
@@ -126,9 +128,10 @@ function budgetTable(entries, kind) {
     .map((e) => {
       const wd = new Date(Date.parse(e.date + "T00:00:00Z")).getUTCDay();
       const s = (v) => String(v ?? "").trim();
-      return [s(e.cat), e.date.slice(0, 7), WEEKDAYS[wd], s(e.pay), s(e.item), e.date, String(money(e.amount))];
+      const n = num(e.amount);
+      return [s(e.cat), e.date.slice(0, 7), WEEKDAYS[wd], s(e.pay), s(e.item), e.date, isFinite(n) ? String(n) : ""];
     });
-  return { headers, rows };
+  return { headers, rows, numeric: [6] };   // 數字欄固定只有「金額」：項目剛好寫「711」也不會被當成數字欄
 }
 
 /* ---------- 股票 ---------- */

@@ -336,3 +336,21 @@ def test_budget_table_for_analysis():
     assert out["inc"] == 1 and out["nc"] == [6] and out["sum"] == 885
     assert out["G"] == [["其他支出", 700], ["（空白）", 50], ["餐飲", 135]]
     assert out["same"]
+
+
+def test_budget_table_edge_cases():
+    """小修找到的：項目剛好是數字不能變成數字欄；壞金額放空白不當 0；設定裡剛好有「未分類／其他」要併成同一組。"""
+    out = node("""
+    const e=[{id:1,date:"2026-11-01",kind:"支出",cat:"餐飲",item:"711",amount:60},{id:2,date:"2026-11-02",kind:"支出",cat:"餐飲",item:"",amount:"abc"},
+      {id:3,date:"2026-11-03",kind:"支出",cat:"寵物",item:"",amount:100},{id:4,date:"2026-11-04",kind:"支出",cat:"未分類／其他",item:"",amount:5},
+      {id:5,date:"2026-10-04",kind:"支出",cat:"寵物",item:"",amount:1}];
+    const T=c.budgetTable(e,"支出"),d=c.describe(c.colNums(T,6));
+    const cats=["餐飲","未分類／其他"],K=c.budgetByCategory(e,2026,11,cats),M=c.budgetCatByMonth(e,2026,cats),P=c.budgetCompare(e,2026,11,cats);
+    console.log(JSON.stringify({num:T.numeric,amt:T.rows.map(r=>r[6]),count:d.count,min:d.min,
+      K:K.rows.map(r=>[r.cat,r.amount]),Kt:K.total,M:M.map(r=>[r.cat,r.total]),P:P.rows.map(r=>[r.cat,r.cur,r.prev]),Pt:P.total}));""")
+    if out is None:
+        return
+    assert out["num"] == [6] and out["amt"] == ["1", "60", "", "100", "5"] and out["count"] == 4 and out["min"] == 1
+    assert out["K"] == [["餐飲", 60], ["未分類／其他", 105]] and out["Kt"] == 165
+    assert out["M"] == [["餐飲", 60], ["未分類／其他", 106]]
+    assert out["P"] == [["未分類／其他", 105, 1], ["餐飲", 60, 0]] and out["Pt"] == {"cur": 165, "prev": 1, "diff": 164}
