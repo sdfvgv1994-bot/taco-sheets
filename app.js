@@ -40,7 +40,10 @@ let toastT = 0;
 function toast(t) { const el = $("toast"); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 2600); }
 const now = new Date();
 const ui = { view: "home", year: now.getFullYear(), month: now.getMonth() + 1, editB: null, editT: null, editD: null, kind: "支出", side: "買進",
-  todoShow: "open", todoCat: "", hist: null, gcol: null, vcol: null };
+  todoShow: "open", todoCat: "", hist: null, gcol: null, vcol: null, tCat: null, aSrc: "paste" };
+/* 資料分析的資料來源（貼上的／記帳支出／記帳收入）：只是這台裝置的顯示選擇，另外存，不放進記帳資料、也不上傳雲端 */
+const SRC_KEY = "taco-sheets-analysis-src", SRCS = [["paste", "貼上的資料"], ["expense", "記帳・支出"], ["income", "記帳・收入"]];
+try { const v = localStorage.getItem(SRC_KEY); if (SRCS.some(([k]) => k === v)) ui.aSrc = v; } catch (e) { /* 不給存就用預設 */ }
 
 /* ---------- 圖表（SVG） ---------- */
 /* 刻度：每格是 1、2、5×10ⁿ，大約 4 格；最小 1（次數、金額不出現小數刻度） */
@@ -64,7 +67,7 @@ function barChart(labels, series, opt = {}) {
       const v = s.values[i] || 0, bh = (H - T - B) * v / max, x = x0 + j * (bw + 2), y = H - B - bh;
       if (v > 0) h += `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="3" fill="${s.color}"><title>${esc(lab)} ${esc(s.name)}：${Math.round(v).toLocaleString("zh-TW")}</title></rect>`;
     });
-    h += `<text x="${L + gw * i + gw / 2}" y="${H - 8}" text-anchor="middle">${esc(lab)}</text>`;
+    if (i % (opt.skip || 1) === 0) h += `<text x="${L + gw * i + gw / 2}" y="${H - 8}" text-anchor="middle">${esc(lab)}</text>`;   // skip：字太長時隔幾個才寫一個
   });
   return h + "</svg>";
 }
@@ -131,6 +134,8 @@ function vBudget() {
       `<div class="bar${r.other ? " other" : ""}"><span>${esc(r.cat)}</span><div class="track"><div class="fill" style="width:${(r.amount / maxC * 100).toFixed(1)}%"></div></div><span class="v">${fmt(r.amount)}・${pct(r.share, 0)}</span></div>`).join("")}</div>`
       : '<p class="empty">這段期間還沒有支出</p>'}
   </div>
+  ${compareCard()}
+  ${trendCard()}
   <div class="card"><h3>明細（${ui.year} 年${ui.month ? ` ${ui.month} 月` : "全年"}，共 ${list.length} 筆）</h3>
     ${list.length ? `<div class="list">${list.map((x) => `<div class="item"><div class="main"><div class="t">${esc(x.item || x.cat || "（沒寫項目）")}</div>
       <div class="meta">${esc(x.date)}・<span class="badge">${esc(x.kind)}</span>${esc(x.cat || "未分類")}${x.pay ? "・" + esc(x.pay) : ""}${x.note ? "・" + esc(x.note) : ""}</div></div>
@@ -138,6 +143,42 @@ function vBudget() {
       <div class="ops" style="margin-top:4px"><button class="sm" data-eb="${esc(x.id)}">改</button><button class="sm danger" data-db="${esc(x.id)}">刪</button></div></div></div>`).join("")}</div>`
       : '<p class="empty">還沒有記錄。上面記一筆試試看</p>'}
   </div>`;
+}
+/* 支出差額：正數是多花（紅）、負數是省下（綠） */
+const diffTxt = (n) => (n > 0 ? "+" + fmt(n) : n < 0 ? "−" + fmt(-n) : "0");
+const diffCls = (n) => (n > 0 ? "neg" : n < 0 ? "pos" : "");
+/* 和上一期比：跟著「支出類別」選的月份；選全年就比去年全年 */
+function compareCard() {
+  const P = budgetCompare(D.budget, ui.year, ui.month, D.settings.expense), t = today();
+  const curLab = ui.month ? `${ui.month} 月` : `${ui.year} 年`;
+  const prevLab = P.prevMonth ? (P.prevYear !== ui.year ? `${P.prevYear} 年 ${P.prevMonth} 月` : `${P.prevMonth} 月`) : `${P.prevYear} 年`;
+  const ongoing = ui.year === +t.slice(0, 4) && (!ui.month || ui.month === +t.slice(5, 7));
+  const d = P.total.diff;
+  const head = `<div class="row" style="justify-content:space-between"><h3 style="margin:0">和上一期比</h3><span class="pill">${esc(curLab)} vs ${esc(prevLab)}</span></div>`;
+  if (!P.rows.length) return `<div class="card">${head}<p class="empty">這兩期都還沒有支出</p></div>`;
+  return `<div class="card">${head}
+    <p style="margin:10px 0 8px">${esc(curLab)}比 ${esc(prevLab)}${d > 0 ? "多花" : d < 0 ? "少花" : "花得一樣"}${d ? ` <b class="${diffCls(d)}">${fmt(Math.abs(d))}</b> 元` : ""}</p>
+    <div class="tbl"><table><thead><tr><th>類別</th><th>${esc(curLab)}</th><th>${esc(prevLab)}</th><th>差額</th></tr></thead><tbody>
+      ${P.rows.map((r) => `<tr><td>${esc(r.cat)}</td><td>${fmt(r.cur)}</td><td>${fmt(r.prev)}</td><td class="${diffCls(r.diff)}">${diffTxt(r.diff)}</td></tr>`).join("")}
+      <tr class="total"><td>合計</td><td>${fmt(P.total.cur)}</td><td>${fmt(P.total.prev)}</td><td class="${diffCls(d)}">${diffTxt(d)}</td></tr></tbody></table></div>
+    <p class="note">差額：<span class="neg">紅色是多花</span>、<span class="pos">綠色是省下</span>，多花最多的排最前面。月份跟著上面「支出類別」的「看」選擇${ongoing ? "；這期還沒過完，數字會再變" : ""}。</p></div>`;
+}
+/* 類別逐月：選一個類別，看它這一年每個月各花多少 */
+function trendCard() {
+  const TR = budgetCatByMonth(D.budget, ui.year, D.settings.expense).filter((r) => r.total);
+  const head = (sel) => `<div class="row" style="justify-content:space-between"><h3 style="margin:0">類別逐月（${ui.year} 年）</h3>${sel}</div>`;
+  if (!TR.length) return `<div class="card">${head("")}<p class="empty">${ui.year} 年還沒有支出</p></div>`;
+  if (!TR.some((r) => r.cat === ui.tCat)) ui.tCat = TR.reduce((a, r) => (r.total > a.total ? r : a)).cat;   // 預設看花最多的類別
+  const tr = TR.find((r) => r.cat === ui.tCat);
+  const top = tr.months.reduce((a, v, i) => (v > tr.months[a] ? i : a), 0);
+  const sel = `<label class="row" style="font-size:13px">看<select id="tCat" style="width:auto">${TR.map((r) => `<option value="${esc(r.cat)}"${r.cat === ui.tCat ? " selected" : ""}>${esc(r.cat)}</option>`).join("")}</select></label>`;
+  return `<div class="card">${head(sel)}
+    <div class="stats" style="margin:10px 0"><div><small>${esc(tr.cat)}全年</small><strong>${fmt(tr.total)}</strong></div><div><small>花最多的月</small><strong>${top + 1} 月・${fmt(tr.months[top])}</strong></div></div>
+    ${barChart(tr.months.map((_, i) => i + 1 + "月"), [{ name: tr.cat, color: "var(--s2)", values: tr.months }], { title: `${ui.year} 年${tr.cat}每月支出` })}
+    <details style="margin-top:8px"><summary>看表格</summary><div class="tbl" style="margin-top:8px"><table><thead><tr><th>月份</th><th>${esc(tr.cat)}</th><th>比前一個月</th></tr></thead><tbody>
+      ${tr.months.map((v, i) => `<tr><td>${i + 1} 月</td><td>${fmt(v)}</td><td class="${i ? diffCls(v - tr.months[i - 1]) : ""}">${i ? diffTxt(v - tr.months[i - 1]) : "—"}</td></tr>`).join("")}
+    </tbody></table></div></details>
+    <p class="note">只列這一年有花錢的類別；年份跟著上面「每月收支」切換。</p></div>`;
 }
 function bindBudget() {
   const f = $("fB");
@@ -162,6 +203,7 @@ function bindBudget() {
   $("yPrev").onclick = () => { ui.year--; render(); };
   $("yNext").onclick = () => { ui.year++; render(); };
   $("bMonth").onchange = (e) => { ui.month = +e.target.value; render(); };
+  if ($("tCat")) $("tCat").onchange = (e) => { ui.tCat = e.target.value; render(); };
   document.querySelectorAll("[data-eb]").forEach((b) => b.onclick = () => { ui.editB = +b.dataset.eb; render(); window.scrollTo({ top: 0, behavior: "smooth" }); });
   document.querySelectorAll("[data-db]").forEach((b) => b.onclick = () => {
     if (!confirm("刪掉這筆？")) return;
@@ -381,9 +423,11 @@ function corrColor(r) {   // 藍＝正相關、橘＝負相關、白＝沒關係
   return `background:rgba(${c},${(a * .75).toFixed(2)});${a > .55 ? "color:#fff;" : ""}`;
 }
 function vAnalysis() {
-  const tbl = parseTable(D.table), nc = numericCols(tbl), H = tbl.headers;
+  const fromB = ui.aSrc !== "paste", kind = ui.aSrc === "income" ? "收入" : "支出";
+  const tbl = fromB ? budgetTable(D.budget, kind) : parseTable(D.table), nc = numericCols(tbl), H = tbl.headers;
   let body = "";
-  if (!tbl.rows.length) body = '<div class="card"><p class="empty">還沒有資料。從 Excel 選取一整塊（含第一列欄名）複製，貼到上面；或按「用範例資料」</p></div>';
+  if (!tbl.rows.length) body = `<div class="card"><p class="empty">${fromB ? `記帳裡還沒有${kind}紀錄，到「📒 記帳」記幾筆就會出現在這裡`
+    : "還沒有資料。從 Excel 選取一整塊（含第一列欄名）複製，貼到上面；或按「用範例資料」"}</p></div>`;
   else if (!nc.length) body = '<div class="card"><p class="empty">沒找到數字欄。第一列要是欄名，下面是資料</p></div>';
   else {
     const D2 = nc.map((i) => describe(colNums(tbl, i)));
@@ -392,17 +436,20 @@ function vAnalysis() {
     if (ui.gcol === null || ui.gcol >= H.length) ui.gcol = others.length ? others[0] : 0;
     if (ui.vcol === null || !nc.includes(ui.vcol)) ui.vcol = nc[0];
     const hist = histogram(colNums(tbl, ui.hist), 10), dec = hist.length && hist[0].hi - hist[0].lo < 0.1 ? 2 : 1;
+    // 金額這種上千的數字：橫軸用整數（上萬寫「萬」），太長就隔一個寫一個，手機上才不會疊在一起
+    const big = hist.length && Math.max(...hist.map((b) => Math.abs(b.hi))) >= 1000;
+    const hLabs = hist.map((b) => (big ? short(b.lo) : b.lo.toFixed(dec)));
     const G = groupBy(tbl, ui.gcol, ui.vcol);
     const colSel = (id, sel, list) => `<select id="${id}" style="width:auto">${list.map((i) => `<option value="${i}"${i === sel ? " selected" : ""}>${esc(H[i])}</option>`).join("")}</select>`;
     body = `<div class="card"><h3>敘述統計</h3><div class="tbl"><table><thead><tr><th>統計項目</th>${nc.map((i) => `<th>${esc(H[i])}</th>`).join("")}<th class="l">Python（pandas）</th></tr></thead><tbody>
       ${STATS.map(([lab, k, py, d]) => `<tr><td>${lab}</td>${D2.map((s) => `<td>${s[k] === undefined || s[k] === null ? "—" : d === 0 ? s[k] : fmt2(s[k])}</td>`).join("")}<td class="code">${esc(py)}</td></tr>`).join("")}
       </tbody></table></div><p class="note">一次看全部：<code>df.describe()</code>（標準差、變異數用樣本 n−1，和 Excel 的 STDEV、pandas 一樣）</p></div>
-    <div class="card"><h3>相關係數</h3><p class="note" style="margin:0 0 8px">−1～1：越接近 1 越「一起變大」，越接近 −1 越「一個大一個小」，0 附近沒什麼關係</p>
+    ${nc.length < 2 ? "" : `<div class="card"><h3>相關係數</h3><p class="note" style="margin:0 0 8px">−1～1：越接近 1 越「一起變大」，越接近 −1 越「一個大一個小」，0 附近沒什麼關係</p>
       <div class="tbl"><table class="corr"><thead><tr><th></th>${nc.map((i) => `<th>${esc(H[i])}</th>`).join("")}</tr></thead><tbody>
       ${nc.map((i) => `<tr><td style="text-align:left;font-weight:600">${esc(H[i])}</td>${nc.map((j) => { const r = correl(tbl, i, j); return `<td style="${corrColor(r)}">${r === null ? "—" : r.toFixed(2)}</td>`; }).join("")}</tr>`).join("")}
-      </tbody></table></div><p class="note"><code>df.corr(numeric_only=True)</code></p></div>
+      </tbody></table></div><p class="note"><code>df.corr(numeric_only=True)</code></p></div>`}
     <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">次數分配（直方圖，10 組）</h3>${colSel("hCol", ui.hist, nc)}</div>
-      ${barChart(hist.map((b) => b.lo.toFixed(dec)), [{ name: "次數", color: "var(--s1)", values: hist.map((b) => b.count) }], { h: 200, title: H[ui.hist] + " 次數分配" })}
+      ${barChart(hLabs, [{ name: "次數", color: "var(--s1)", values: hist.map((b) => b.count) }], { h: 200, title: H[ui.hist] + " 次數分配", skip: hLabs.some((l) => l.length > 4) ? 2 : 1 })}
       <details><summary>看表格</summary><div class="tbl" style="margin-top:8px"><table><thead><tr><th>組別</th><th>次數</th><th>比例</th></tr></thead><tbody>
         ${hist.map((b, k) => `<tr><td>${b.lo.toFixed(dec)}～${b.hi.toFixed(dec)}${k === hist.length - 1 ? "（含）" : ""}</td><td>${b.count}</td><td>${pct(b.count / colNums(tbl, ui.hist).length)}</td></tr>`).join("")}
       </tbody></table></div></details><p class="note"><code>df[欄].plot.hist(bins=10)</code>　橫軸是每組的下限</p></div>
@@ -413,18 +460,27 @@ function vAnalysis() {
       </tbody></table></div>${G.length > 200 ? `<p class="note">組別太多，只顯示前 200 組（共 ${G.length} 組）</p>` : ""}
       <p class="note"><code>df.groupby('${esc(H[ui.gcol])}')['${esc(H[ui.vcol])}'].agg(['count','mean','min','max','sum'])</code></p></div>`;
   }
+  const pill = tbl.rows.length ? `<span class="pill">${tbl.rows.length} 列 × ${H.length} 欄・數字欄：${nc.map((i) => esc(H[i])).join("、") || "沒有"}</span>` : "";
   return `<h2>📊 資料分析練習</h2>
-  <div class="card"><h3>貼上資料</h3>
-    <textarea id="aText" rows="6" wrap="off" placeholder="從 Excel 選取一整塊（第一列是欄名）複製，貼在這裡。也可以貼逗號分隔的 CSV" spellcheck="false" style="font:13px/1.4 ui-monospace,Consolas,monospace">${esc(D.table)}</textarea>
-    <div class="row" style="margin-top:8px"><button type="button" id="aSample">用範例資料</button><button type="button" id="aClear">清空</button>
-      ${tbl.rows.length ? `<span class="pill">${tbl.rows.length} 列 × ${H.length} 欄・數字欄：${nc.map((i) => esc(H[i])).join("、") || "沒有"}</span>` : ""}</div>
+  <div class="card"><h3>資料來源</h3>
+    <div class="seg" role="group" aria-label="資料來源" style="margin-bottom:10px">${SRCS.map(([k, l]) => `<button type="button" data-src="${k}" aria-pressed="${k === ui.aSrc}">${l}</button>`).join("")}</div>
+    ${fromB ? `<p class="note" style="margin:0 0 8px">直接用「📒 記帳」裡全部年份的${kind}紀錄，一筆一列。<b>只讀</b>，不會改到記帳，原本貼的資料也還在。
+      想看「每個類別花多少」：分組彙總選依「類別」、看「金額」；想看每個月：依「年月」。</p><div class="row">${pill}</div>`
+    : `<textarea id="aText" rows="6" wrap="off" placeholder="從 Excel 選取一整塊（第一列是欄名）複製，貼在這裡。也可以貼逗號分隔的 CSV" spellcheck="false" style="font:13px/1.4 ui-monospace,Consolas,monospace">${esc(D.table)}</textarea>
+    <div class="row" style="margin-top:8px"><button type="button" id="aSample">用範例資料</button><button type="button" id="aClear">清空</button>${pill}</div>`}
   </div>${body}`;
 }
 function bindAnalysis() {
   let t = 0;
-  $("aText").addEventListener("input", (e) => { clearTimeout(t); t = setTimeout(() => { D.table = e.target.value; save(); const pos = e.target.selectionStart; render(); const a = $("aText"); a.focus(); a.setSelectionRange(pos, pos); }, 600); });
-  $("aSample").onclick = () => { if (D.table && D.table !== SAMPLE && !confirm("用範例資料換掉現在貼的資料？")) return; D.table = SAMPLE; ui.hist = ui.gcol = ui.vcol = null; save(); render(); };
-  $("aClear").onclick = () => { if (D.table && !confirm("清空貼上的資料？")) return; D.table = ""; save(); render(); };
+  document.querySelectorAll("[data-src]").forEach((b) => b.onclick = () => {
+    if (b.dataset.src === ui.aSrc) return;
+    ui.aSrc = b.dataset.src; ui.hist = ui.gcol = ui.vcol = null;
+    try { localStorage.setItem(SRC_KEY, ui.aSrc); } catch (e) { /* 不給存就只記在這次 */ }
+    render();
+  });
+  if ($("aText")) $("aText").addEventListener("input", (e) => { clearTimeout(t); t = setTimeout(() => { D.table = e.target.value; save(); const pos = e.target.selectionStart; render(); const a = $("aText"); if (a) { a.focus(); a.setSelectionRange(pos, pos); } }, 600); });
+  if ($("aSample")) $("aSample").onclick = () => { if (D.table && D.table !== SAMPLE && !confirm("用範例資料換掉現在貼的資料？")) return; D.table = SAMPLE; ui.hist = ui.gcol = ui.vcol = null; save(); render(); };
+  if ($("aClear")) $("aClear").onclick = () => { if (D.table && !confirm("清空貼上的資料？")) return; D.table = ""; save(); render(); };
   if ($("hCol")) $("hCol").onchange = (e) => { ui.hist = +e.target.value; render(); };
   if ($("gCol")) $("gCol").onchange = (e) => { ui.gcol = +e.target.value; render(); };
   if ($("vCol")) $("vCol").onchange = (e) => { ui.vcol = +e.target.value; render(); };

@@ -265,3 +265,74 @@ def test_sync_is_optional():
     assert 'localStorage.setItem(KEY + "-backup"' in app          # 被雲端蓋掉前先備份
     assert 'fb.fs.doc(fb.db, "users", user.uid)' in sync           # 對應 Firestore 規則 users/{uid}
     assert "catch (e) {\n      setState(" in sync                   # 載不到 Firebase 不會讓 App 壞掉
+
+
+def test_budget_category_by_month():
+    """類別逐月：每個類別 12 個月各花多少；不在清單裡的算「未分類／其他」；收入、別年、壞日期不算。"""
+    out = node("""
+    const e=[{date:"2026-01-05",kind:"支出",cat:"餐飲",amount:100},{date:"2026-01-20",kind:"支出",cat:"餐飲",amount:"50"},
+      {date:"2026-03-02",kind:"支出",cat:"餐飲",amount:200},{date:"2026-03-03",kind:"支出",cat:"交通",amount:30},
+      {date:"2026-12-31",kind:"支出",cat:"寵物",amount:700},{date:"2026-12-01",kind:"支出",cat:"",amount:5},
+      {date:"2026-03-01",kind:"收入",cat:"薪資",amount:9999},{date:"2025-03-01",kind:"支出",cat:"餐飲",amount:888},
+      {date:"壞",kind:"支出",cat:"餐飲",amount:1}];
+    const R=c.budgetCatByMonth(e,2026,["餐飲","交通","居住"]),N=c.budgetCatByMonth([],2026,["餐飲"]);
+    const byCat=c.budgetByCategory(e,2026,0,["餐飲","交通","居住"]);
+    console.log(JSON.stringify({R:R.map(r=>[r.cat,r.months,r.total,!!r.other]),N:N.map(r=>[r.cat,r.total]),
+      same:byCat.rows.map(r=>[r.cat,r.amount])}));""")
+    if out is None:
+        return
+    z = [0] * 12
+    food = z.copy(); food[0] = 150; food[2] = 200
+    bus = z.copy(); bus[2] = 30
+    oth = z.copy(); oth[11] = 705
+    assert out["R"] == [["餐飲", food, 350, False], ["交通", bus, 30, False], ["居住", z, 0, False], ["未分類／其他", oth, 705, True]]
+    assert out["N"] == [["餐飲", 0]]
+    # 和「支出類別」那張卡片算出來的全年數字一樣
+    assert out["same"] == [[r[0], r[2]] for r in out["R"]]
+
+
+def test_budget_compare_with_previous():
+    """和上一期比：11 月比 10 月、1 月比去年 12 月、全年比去年全年；多花最多的排前面；兩期都 0 的類別不列。"""
+    out = node("""
+    const e=[{date:"2026-11-02",kind:"支出",cat:"餐飲",amount:800},{date:"2026-10-02",kind:"支出",cat:"餐飲",amount:500},
+      {date:"2026-11-03",kind:"支出",cat:"交通",amount:100},{date:"2026-10-03",kind:"支出",cat:"交通",amount:400},
+      {date:"2026-10-09",kind:"支出",cat:"居住",amount:7000},{date:"2026-11-09",kind:"支出",cat:"寵物",amount:50},
+      {date:"2026-11-10",kind:"收入",cat:"薪資",amount:30000},
+      {date:"2026-01-05",kind:"支出",cat:"餐飲",amount:60},{date:"2025-12-05",kind:"支出",cat:"餐飲",amount:90},
+      {date:"2025-06-05",kind:"支出",cat:"交通",amount:1}];
+    const cats=["餐飲","交通","居住","娛樂"];
+    const N=c.budgetCompare(e,2026,11,cats),J=c.budgetCompare(e,"2026","1",cats),Y=c.budgetCompare(e,2026,0,cats),E=c.budgetCompare([],2026,5,cats);
+    const f=(x)=>({p:[x.prevYear,x.prevMonth],rows:x.rows.map(r=>[r.cat,r.cur,r.prev,r.diff]),total:x.total});
+    console.log(JSON.stringify({N:f(N),J:f(J),Y:f(Y),E:f(E)}));""")
+    if out is None:
+        return
+    assert out["N"]["p"] == [2026, 10]
+    assert out["N"]["rows"] == [["餐飲", 800, 500, 300], ["未分類／其他", 50, 0, 50], ["交通", 100, 400, -300], ["居住", 0, 7000, -7000]]
+    assert out["N"]["total"] == {"cur": 950, "prev": 7900, "diff": -6950}
+    assert out["J"]["p"] == [2025, 12] and out["J"]["rows"] == [["餐飲", 60, 90, -30]]
+    assert out["Y"]["p"] == [2025, 0] and out["Y"]["total"] == {"cur": 8910, "prev": 91, "diff": 8819}
+    assert out["E"] == {"p": [2026, 4], "rows": [], "total": {"cur": 0, "prev": 0, "diff": 0}}
+
+
+def test_budget_table_for_analysis():
+    """記帳資料給「資料分析」用：只拿指定的收支、照日期排、金額是唯一的數字欄，而且不會改到原本的記帳資料。"""
+    out = node("""
+    const e=[{id:3,date:"2026-11-28",kind:"支出",cat:"餐飲",item:"菜包粿",amount:135,pay:"現金"},
+      {id:1,date:"2026-11-26",kind:"支出",cat:"其他支出",item:"好友轉帳",amount:"700",pay:"轉帳"},
+      {id:2,date:"2026-11-26",kind:"支出",cat:"",item:"  ",amount:50},
+      {id:4,date:"2026-11-01",kind:"收入",cat:"薪資",item:"十一月",amount:30000,pay:"轉帳"},
+      {id:5,date:"壞日期",kind:"支出",cat:"餐飲",amount:1}];
+    const before=JSON.stringify(e);
+    const T=c.budgetTable(e,"支出"),I=c.budgetTable(e,"收入");
+    const G=c.groupBy(T,0,6),nc=c.numericCols(T),d=c.describe(c.colNums(T,6));
+    console.log(JSON.stringify({h:T.headers,rows:T.rows,inc:I.rows.length,nc,G:G.map(g=>[g.group,g.sum]),sum:d.sum,same:before===JSON.stringify(e)}));""")
+    if out is None:
+        return
+    assert out["h"] == ["類別", "年月", "星期", "付款方式", "項目", "日期", "金額"]
+    # 2026-11-26 是週四、11-28 是週六；同一天照記的順序（id）
+    assert out["rows"] == [["其他支出", "2026-11", "週四", "轉帳", "好友轉帳", "2026-11-26", "700"],
+                           ["", "2026-11", "週四", "", "", "2026-11-26", "50"],
+                           ["餐飲", "2026-11", "週六", "現金", "菜包粿", "2026-11-28", "135"]]
+    assert out["inc"] == 1 and out["nc"] == [6] and out["sum"] == 885
+    assert out["G"] == [["其他支出", 700], ["（空白）", 50], ["餐飲", 135]]
+    assert out["same"]
