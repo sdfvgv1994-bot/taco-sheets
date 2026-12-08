@@ -40,19 +40,21 @@ const GitHubBlock = (() => {
       ]);
       data = { at: now, list: ghSummary(repos, prs && prs.items) };
       try { localStorage.setItem(KEY_GH, JSON.stringify(data)); } catch (e) { /* 存不下就只留在畫面上 */ }
-    } catch (e) { err = e instanceof TypeError ? "連不到 GitHub（沒網路？）" : e.message; }
+    } catch (e) { err = e instanceof TypeError ? "連不到 GitHub（沒網路？）" : e instanceof SyntaxError ? "GitHub 回應看不懂（網路要先登入？）" : e.message; }
     busy = false; paint();
   }
   function paint() {
     const el = $("ghCard"); if (!el) return;
     const c = cached(), list = c ? c.list : [];
     const day = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : `${d.getMonth() + 1}/${d.getDate()} 更新`; };
-    const status = busy ? "更新中…" : err || (c ? `查詢時間 ${new Date(c.at).toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "");
+    const when = c ? `查詢時間 ${new Date(c.at).toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "";
+    const status = busy ? "更新中…" : [err, when].filter(Boolean).join("・");
     el.innerHTML = `<div class="row" style="justify-content:space-between"><h3 style="margin:0">GitHub 專案</h3><button class="sm" id="ghRefresh"${busy ? " disabled" : ""}>重新整理</button></div>
       <p class="note" role="status">${esc(status)}</p>
       ${(all ? list : list.slice(0, 4)).map((r) => `<a class="rec" href="https://github.com/${GH_USER}/${encodeURIComponent(r.name)}${r.prs ? "/pulls" : ""}" target="_blank" rel="noopener">
         <div><div>${esc(r.name)}</div><small>${day(r.pushed)}</small></div>
         ${r.prs ? `<span class="badge hi">${r.prs} 個 PR 開著</span>` : `<span class="badge">${r.prs === null ? "PR 數查不到" : "沒有開著的 PR"}</span>`}</a>`).join("")}
+      ${c && !list.length ? `<div class="empty">目前沒有公開倉庫</div>` : ""}
       ${list.length > 4 ? `<button class="sm" id="ghAll" style="margin-top:8px">${all ? "收合" : `看全部 ${list.length} 個`}</button>` : ""}
       <p class="note">只顯示公開倉庫。</p>`;
     $("ghRefresh").onclick = () => refresh(true);

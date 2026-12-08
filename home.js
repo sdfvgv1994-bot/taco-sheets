@@ -8,7 +8,7 @@ function vHome() {
   const real = H.reduce((a, h) => a + h.realized, 0);
   const s = todoStats(D.todos, t);
   const max = Math.max(1, ...S.top.map((r) => r.amount));
-  const money$ = (n) => `${n < 0 ? "−" : ""}$${fmt(Math.abs(n))}`;
+  const money$ = (n) => `${Math.round(n) < 0 ? "−" : ""}$${fmt(Math.abs(n))}`;
   const compare = !S.prevSame ? "上月同期沒有支出紀錄，無法比較"
     : Math.round(S.diff) === 0 ? "支出和上月同期一樣"
     : `支出比上月同期${S.diff > 0 ? "多" : "少"} ${money$(Math.abs(S.diff))}`;
@@ -19,7 +19,7 @@ function vHome() {
   <h2 style="margin:0">這個月的狀況</h2>
   <section class="card">
     <small class="lbl">${m} 月結餘</small>
-    <div class="big ${S.net < 0 ? "neg" : ""}">${money$(S.net)}</div>
+    <div class="big ${Math.round(S.net) < 0 ? "neg" : ""}">${money$(S.net)}</div>
     <div class="stats"><div><small>收入</small><strong class="pos">${money$(S.income)}</strong></div>
       <div><small>支出</small><strong class="neg">${money$(S.expense)}</strong></div></div>
     <p class="note">${compare}</p>
@@ -32,7 +32,7 @@ function vHome() {
   <section class="card"><h3>最近紀錄</h3>
     ${S.recent.length ? S.recent.map((e) => `<div class="rec"><div><div>${esc(e.item || e.cat || "（沒寫項目）")}</div><small>${day(e.date)}・${esc(e.cat || OTHER_CAT)}</small></div>
       <strong class="${e.kind === "收入" ? "pos" : "neg"}">${e.kind === "收入" ? "+" : "−"}$${fmt(money(e.amount))}</strong></div>`).join("")
-      : `<div class="empty">還沒有紀錄，按上面的「記一筆」開始</div>`}
+      : `<div class="empty">到今天還沒有紀錄，按上面的「記一筆」開始</div>`}
   </section>
   <div class="duo">
     <a class="card" href="#stock"><small class="lbl">股票已實現損益</small><strong class="${sign(real)}">${money$(real)}</strong></a>

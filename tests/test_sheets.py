@@ -382,3 +382,11 @@ def test_github_cards():
     out = json.loads(subprocess.run(["node", "-e", js, str(ROOT / "github.js")], capture_output=True, text=True, check=True).stdout)
     assert [(r["name"], r["prs"]) for r in out[0]] == [("b", 1), ("a", 0)]
     assert [r["prs"] for r in out[1]] == [None, None] and out[2] == []
+
+
+def test_home_month_end_compares_whole_previous_month():
+    out = node("""const e=[{date:"2026-03-31",kind:"支出",cat:"餐飲",amount:40}];
+    console.log(JSON.stringify([c.homeSummary(e,"2026-04-30",c.DEFAULTS.expense).prevSame,c.homeSummary(e,"2026-04-29",c.DEFAULTS.expense).prevSame]));""")
+    if out is None:
+        return
+    assert out == [40, 0]

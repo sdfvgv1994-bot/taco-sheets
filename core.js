@@ -139,7 +139,8 @@ function homeSummary(entries, today, cats) {
   const y = +today.slice(0, 4), m = +today.slice(5, 7), d = +today.slice(8);
   const month = budgetMonthly(entries, y).rows[m - 1];
   const prevYm = `${m === 1 ? y - 1 : y}-${pad(m === 1 ? 12 : m - 1)}`;
-  const same = (ym) => entries.reduce((a, e) => (e.kind === "支出" && isDate(e.date) && e.date.slice(0, 7) === ym && +e.date.slice(8) <= d ? a + money(e.amount) : a), 0);
+  const last = d === new Date(Date.UTC(y, m, 0)).getUTCDate() ? 31 : d;   // 今天是月底：上月整個月都算
+  const same = (ym) => entries.reduce((a, e) => (e.kind === "支出" && isDate(e.date) && e.date.slice(0, 7) === ym && +e.date.slice(8) <= last ? a + money(e.amount) : a), 0);
   const curSame = same(today.slice(0, 7)), prevSame = same(prevYm);
   const top = budgetByCategory(entries, y, m, cats).rows.filter((r) => r.amount > 0).sort((a, b) => b.amount - a.amount).slice(0, 3);
   const recent = entries.filter((e) => (e.kind === "收入" || e.kind === "支出") && isDate(e.date) && e.date <= today)
