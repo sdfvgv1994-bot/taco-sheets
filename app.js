@@ -73,27 +73,6 @@ function barChart(labels, series, opt = {}) {
 }
 const legend = (items) => `<div class="legend">${items.map(([n, c]) => `<span><i style="background:${c}"></i>${esc(n)}</span>`).join("")}</div>`;
 
-/* ======================= 首頁 ======================= */
-function vHome() {
-  const t = today(), y = +t.slice(0, 4), m = +t.slice(5, 7);
-  const mon = budgetMonthly(D.budget, y).rows[m - 1];
-  const H = holdings(D.trades, D.settings.fees, D.prices, D.divs);
-  const real = H.reduce((a, h) => a + h.realized, 0);
-  const s = todoStats(D.todos, t);
-  const tbl = parseTable(D.table), nc = numericCols(tbl);
-  const tile = (v, ic, name, desc, k) => `<a class="tile" href="#${v}"><span class="ic">${ic}</span><b>${name}</b><p>${desc}</p><div class="kpi">${k.map(([l, val, cls]) => `<div><small>${l}</small><strong class="${cls || ""}">${val}</strong></div>`).join("")}</div></a>`;
-  return `<h2>要用哪一種？</h2>
-  <div class="tiles">
-    ${tile("budget", "📒", "記帳／每月收支", "一筆一筆記，自動出每月收支、結餘、支出類別", [[`${m} 月收入`, fmt(mon.income)], [`${m} 月支出`, fmt(mon.expense)]])}
-    ${tile("stock", "📈", "股票交易紀錄", "自動算手續費、證交稅；持股、平均成本、損益", [["交易筆數", D.trades.length], ["已實現損益", fmt(real), sign(real)]])}
-    ${tile("todo", "✅", "萬用清單／待辦", "待辦、購物、追蹤進度；到期變色、完成劃掉", [["未完成", s.open], ["逾期", s.overdue, s.overdue ? "neg" : ""]])}
-    ${tile("analysis", "📊", "資料分析練習", "貼上資料自動出統計、相關、直方圖、分組", [["資料列數", tbl.rows.length], ["數字欄", nc.length]])}
-  </div>
-  <div class="card" style="margin-top:14px"><h3>小提醒</h3>
-    <p class="note" style="margin:0">資料只存在<b>這台裝置的瀏覽器</b>，不會上傳。換手機或想備份：到「⚙️ 設定」複製備份碼，貼到另一台的「匯入」。<br>
-    股票頁只做計算（費用、稅、損益），不是投資建議。</p></div>`;
-}
-
 /* ======================= 記帳 ======================= */
 function vBudget() {
   const e = ui.editB ? D.budget.find((x) => x.id === ui.editB) : null;
@@ -533,7 +512,7 @@ function bindSettings() {
 }
 
 /* ---------- 切換畫面 ---------- */
-const VIEWS = { home: [vHome], budget: [vBudget, bindBudget], stock: [vStock, bindStock], todo: [vTodo, bindTodo], analysis: [vAnalysis, bindAnalysis], settings: [vSettings, bindSettings] };
+const VIEWS = { home: [vHome, bindHome], budget: [vBudget, bindBudget], stock: [vStock, bindStock], todo: [vTodo, bindTodo], analysis: [vAnalysis, bindAnalysis], settings: [vSettings, bindSettings] };
 function render() {
   const [view, bind] = VIEWS[ui.view] || VIEWS.home;
   $("view").innerHTML = view();

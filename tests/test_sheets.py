@@ -135,7 +135,7 @@ def test_app_files():
     for i in m["icons"]:
         assert (ROOT / i["src"]).is_file(), i["src"]
     html = (ROOT / "index.html").read_text(encoding="utf-8")
-    assert re.findall(r'<script src="([^"]+)"', html) == ["core.js", "app.js", "sync.js"]
+    assert re.findall(r'<script src="([^"]+)"', html) == ["core.js", "github.js", "home.js", "app.js", "sync.js"]
     assert '<meta name="app-version" content="dev">' in html and re.search(r"\[hidden\]\{display:none!important\}", html)
     assert (ROOT / "sw.js").is_file()
     assert "site/index.html" in (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
@@ -175,7 +175,7 @@ def test_offline_home_not_overwritten():
     # 只有打開首頁才存到首頁的位置（直接開 manifest.json 不會把首頁蓋掉）
     assert "const home = nav &&" in sw and 'includes("text/html")' in sw
     # 換新存放區；只清自己舊版的（同網域其他 App 的不能刪），而且要新版存齊了才清
-    assert 'const PREFIX = "taco-sheets"' in sw and 'const CACHE = PREFIX + "-v2"' in sw
+    assert 'const PREFIX = "taco-sheets"' in sw and 'const CACHE = PREFIX + "-v3"' in sw
     assert "k.startsWith(PREFIX) && k !== CACHE" in sw and "hits.every(Boolean)" in sw
     # 沒網路時先找自己這一版的存放區
     assert "caches.open(CACHE).then((c) => c.match(key))" in sw
@@ -354,3 +354,39 @@ def test_budget_table_edge_cases():
     assert out["K"] == [["餐飲", 60], ["未分類／其他", 105]] and out["Kt"] == 165
     assert out["M"] == [["餐飲", 60], ["未分類／其他", 106]]
     assert out["P"] == [["未分類／其他", 105, 1], ["餐飲", 60, 0]] and out["Pt"] == {"cur": 165, "prev": 1, "diff": 164}
+
+
+def test_home_summary_same_period():
+    out = node("""
+    const e=[{id:1,date:"2026-12-01",kind:"收入",cat:"兼職",amount:3000},{id:2,date:"2026-12-03",kind:"支出",cat:"餐飲",amount:100},
+      {id:3,date:"2026-12-08",kind:"支出",cat:"交通",amount:"250"},{id:4,date:"2026-11-08",kind:"支出",cat:"餐飲",amount:500},
+      {id:5,date:"2026-11-20",kind:"支出",cat:"居住",amount:9000},{id:6,date:"2026-12-20",kind:"支出",cat:"娛樂",amount:80}];
+    const s=c.homeSummary(e,"2026-12-08",c.DEFAULTS.expense);
+    const jan=c.homeSummary([{id:1,date:"2025-12-05",kind:"支出",cat:"餐飲",amount:70}],"2026-01-08",c.DEFAULTS.expense);
+    console.log(JSON.stringify({s,top:s.top.map(r=>r.cat),recent:s.recent.map(r=>r.id),jan:jan.prevSame,empty:c.homeSummary([],"2026-03-31",c.DEFAULTS.expense)}));""")
+    if out is None:
+        return
+    s = out["s"]
+    assert (s["income"], s["expense"], s["net"]) == (3000, 430, 2570)
+    assert (s["curSame"], s["prevSame"], s["diff"]) == (350, 500, -150)   # 11/20、12/20 不算同期
+    assert out["top"] == ["交通", "餐飲", "娛樂"] and out["recent"] == [3, 2, 1]
+    assert out["jan"] == 70 and out["empty"]["top"] == [] and out["empty"]["diff"] == 0
+
+
+def test_github_cards():
+    if not shutil.which("node"):
+        return
+    js = """const g=require(process.argv[1]);
+    const repos=[{name:"a",pushed_at:"2026-12-01"},{name:"b",pushed_at:"2026-11-01"},{name:"old",archived:true},{name:"f",fork:true}];
+    console.log(JSON.stringify([g.ghSummary(repos,[{repository_url:"https://api.github.com/repos/u/b"}]),g.ghSummary(repos,null),g.ghSummary({message:"x"},[])]));"""
+    out = json.loads(subprocess.run(["node", "-e", js, str(ROOT / "github.js")], capture_output=True, text=True, check=True).stdout)
+    assert [(r["name"], r["prs"]) for r in out[0]] == [("b", 1), ("a", 0)]
+    assert [r["prs"] for r in out[1]] == [None, None] and out[2] == []
+
+
+def test_home_month_end_compares_whole_previous_month():
+    out = node("""const e=[{date:"2026-03-31",kind:"支出",cat:"餐飲",amount:40}];
+    console.log(JSON.stringify([c.homeSummary(e,"2026-04-30",c.DEFAULTS.expense).prevSame,c.homeSummary(e,"2026-04-29",c.DEFAULTS.expense).prevSame]));""")
+    if out is None:
+        return
+    assert out == [40, 0]

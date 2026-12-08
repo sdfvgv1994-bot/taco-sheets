@@ -134,6 +134,20 @@ function budgetTable(entries, kind) {
   return { headers, rows, numeric: [6] };   // 數字欄固定只有「金額」：項目剛好寫「711」也不會被當成數字欄
 }
 
+/* 首頁摘要：這個月收支、支出前三名、最近三筆；和上月比的是「同期」（1 號到今天的日數），月初才不會看起來省很多 */
+function homeSummary(entries, today, cats) {
+  const y = +today.slice(0, 4), m = +today.slice(5, 7), d = +today.slice(8);
+  const month = budgetMonthly(entries, y).rows[m - 1];
+  const prevYm = `${m === 1 ? y - 1 : y}-${pad(m === 1 ? 12 : m - 1)}`;
+  const last = d === new Date(Date.UTC(y, m, 0)).getUTCDate() ? 31 : d;   // 今天是月底：上月整個月都算
+  const same = (ym) => entries.reduce((a, e) => (e.kind === "支出" && isDate(e.date) && e.date.slice(0, 7) === ym && +e.date.slice(8) <= last ? a + money(e.amount) : a), 0);
+  const curSame = same(today.slice(0, 7)), prevSame = same(prevYm);
+  const top = budgetByCategory(entries, y, m, cats).rows.filter((r) => r.amount > 0).sort((a, b) => b.amount - a.amount).slice(0, 3);
+  const recent = entries.filter((e) => (e.kind === "收入" || e.kind === "支出") && isDate(e.date) && e.date <= today)
+    .sort((a, b) => b.date.localeCompare(a.date) || (Number(b.id) || 0) - (Number(a.id) || 0)).slice(0, 3);
+  return { income: month.income, expense: month.expense, net: month.net, curSame, prevSame, diff: curSame - prevSame, top, recent };
+}
+
 /* ---------- 股票 ---------- */
 const floor = (v) => Math.floor(v + 1e-9);   // 0.1425% 這種費率乘出來會有 70.99999999，先補一點再捨去
 /* 一筆交易的成交金額、手續費、交易稅、收付金額（買進是負數） */
@@ -303,5 +317,5 @@ function syncPick(local, cloud) {
 }
 
 if (typeof module !== "undefined") module.exports = { DEFAULTS, TODO_STATES, PRIORITIES, newData, normalize, todayStr, isDate, budgetMonthly, budgetByCategory,
-  OTHER_CAT, budgetCatByMonth, budgetCompare, budgetTable,
+  OTHER_CAT, homeSummary, budgetCatByMonth, budgetCompare, budgetTable,
   tradeCalc, holdings, daysLeft, todoStats, parseTable, numericCols, colNums, quantile, describe, correl, histogram, groupBy, exportCode, importCode, countRecords, syncPick };
