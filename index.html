@@ -70,16 +70,6 @@ td.code{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--m
 .down{color:#1a8f4a}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .up{color:#ff7468}:root:not([data-theme="light"]) .down{color:#4cc38a}}
 .pos{color:var(--good)}
-.tiles{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
-a.tile{display:block;text-decoration:none;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;position:relative;overflow:hidden}
-a.tile:active{transform:scale(.99)}
-a.tile .ic{font-size:26px}
-a.tile b{display:block;font-size:16px;margin:2px 0}
-a.tile p{margin:0 0 10px;font-size:12.5px;color:var(--sub)}
-a.tile .kpi{display:flex;gap:18px}
-a.tile .kpi small{display:block;font-size:11.5px;color:var(--muted)}
-a.tile .kpi strong{font-size:20px;font-variant-numeric:tabular-nums}
-a.tile::after{content:"開啟 ›";position:absolute;right:14px;top:14px;font-size:12px;color:var(--accent);font-weight:700}
 .stats{display:flex;gap:16px;flex-wrap:wrap}
 .stats div small{display:block;font-size:12px;color:var(--muted)}
 .stats div strong{font-size:22px;font-variant-numeric:tabular-nums}
@@ -115,6 +105,19 @@ details summary{cursor:pointer;font-weight:600}
 .corr td{text-align:center;font-variant-numeric:tabular-nums}
 .toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:99px;font-size:13.5px;z-index:20;max-width:90vw}
 @media (min-width:760px){.toast{bottom:24px}}
+.home{display:flex;flex-direction:column;gap:12px;max-width:600px;margin:0 auto}
+.home .card{margin:0}
+.lbl{display:block;font-size:12.5px;color:var(--sub)}
+.big{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;margin-bottom:6px}
+.cta{display:block;text-align:center;padding:12px;border-radius:12px;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:16px;text-decoration:none}
+.rec{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:48px;padding:4px 0;border-top:1px solid var(--line);color:var(--ink);text-decoration:none}
+.rec div{min-width:0;word-break:break-word}
+.rec small{display:block;font-size:12px;color:var(--muted)}
+.rec .badge,.rec strong{flex:0 0 auto;white-space:nowrap}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.duo a{color:var(--ink);text-decoration:none}
+.duo strong{display:block;font-size:20px}
+.duo small.neg{display:block;font-size:12px}
 </style>
 </head>
 <body>
@@ -134,6 +137,8 @@ details summary{cursor:pointer;font-weight:600}
 <p class="ver" id="ver"></p>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="core.js"></script>
+<script src="github.js"></script>
+<script src="home.js"></script>
 <script src="app.js"></script>
 <script src="sync.js"></script>
 </body>
